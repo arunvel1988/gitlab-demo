@@ -1,0 +1,36 @@
+stages:
+  - build
+  - test
+  - secret-detection
+
+variables:
+  SECRET_DETECTION_ENABLED: 'true'
+  DOCKER_DRIVER: overlay2
+  IMAGE_NAME: "$CI_REGISTRY_IMAGE/myapp"
+
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
+build_image:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - echo "$CI_JOB_TOKEN" | docker login -u gitlab-ci-token --password-stdin "$CI_REGISTRY"
+    - docker build -t "$IMAGE_NAME:$CI_COMMIT_SHORT_SHA" .
+    - docker push "$IMAGE_NAME:$CI_COMMIT_SHORT_SHA"
+
+run_container:
+  stage: test
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - echo "$CI_JOB_TOKEN" | docker login -u gitlab-ci-token --password-stdin "$CI_REGISTRY"
+    - docker pull "$IMAGE_NAME:$CI_COMMIT_SHORT_SHA"
+    - docker run -d --name testweb -p 8000:8000 "$IMAGE_NAME:$CI_COMMIT_SHORT_SHA"
+    - sleep 5
+    - docker exec testweb wget -qO- http://localhost:8000
+
